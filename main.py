@@ -8,6 +8,7 @@ import configparser
 from dataclasses import dataclass
 import datetime
 from datetime import date
+import html
 import importlib.machinery
 import json
 import os
@@ -200,8 +201,8 @@ class History:
 class Product:
     def __init__(self, id, name, price):
         self.id = id
-        self.name = name
-        self.special = re.match(r'<\w+\d*>', name)
+        self.special = bool(re.match(r'<\w+\d*>', name))
+        self.name = re.sub(r'\s+', ' ', re.sub(r'</?\w+?\d*?>', '', name)).strip()
         self.price = price
 
     def __repr__(self):
@@ -212,8 +213,7 @@ class Product:
         return f'{self.id} - {self.name} - {self.price}'
 
     def format_str(self, id_width, name_width, price_width):
-        if re.match(r'<\w+\d*>', self.name):
-            self.name = re.sub(r'</?\w+?\d*?>', '', self.name)
+        if self.special:
             return (
                 f'\u001b[31m{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.\u001b[0m'
             )
@@ -811,20 +811,18 @@ Du har {user.balance} stregdollar.
 
     def update_products(self) -> None:
         response = self._request_handler.get(f'{CONSTANTS["url"]}/{CONSTANTS["room"]}/')
-        clean_body = self._request_handler.get_clean_body(response)
-        item_id_list = re.findall(r'<td>(\d+)( / \w+)?</td>', clean_body)
-        item_name_list = re.findall(r'<td>(.+?)</td>', clean_body)
-        item_price_list = re.findall(r'<td align="right">(\d+\.\d+) kr</td>', clean_body)
+        rows = re.findall(
+            r'<tr>\s*<td>\s*(\d+)(?:\s*/\s*[^<]+)?\s*</td>\s*<td>(.*?)</td>\s*<td[^>]*>\s*(\d+\.\d+)(?:\s*kr)?\s*</td>\s*</tr>',
+            response.text,
+            re.DOTALL,
+        )
 
-        exclusion_set = set([f'{y[0]}{y[1]}' for y in item_id_list])
-        item_name_list = [
-            x.replace('<br>', ' - ')
-            for x in item_name_list
-            if x not in exclusion_set and (re.match(r'<\w+\d+>', x) is not None or not x.startswith('<'))
-        ]
-
-        for i in range(len(item_id_list)):
-            self.add_product(item_id_list[i][0], item_name_list[i], float(item_price_list[i]))
+        for item_id, raw_name, price in rows:
+            span = re.search(r'<span[^>]*>(.*?)</span>', raw_name, re.DOTALL)
+            name = (span.group(1) if span else raw_name).strip()
+            name = re.sub(r'<br\s*/?>', ' - ', name)
+            name = html.unescape(name)
+            self.add_product(item_id, name, float(price))
 
     def quickbuy(self, items=None) -> None:
         if not self.disable_plugins:
