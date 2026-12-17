@@ -19,6 +19,7 @@ import sys
 from time import sleep
 import types
 from typing import Callable
+from urllib.parse import quote
 
 import requests
 
@@ -460,7 +461,9 @@ class Stregsystem:
             print("Skan QR koden nedenfor, for at indsætte penge på din stregkonto")
             # Start a new session to not leak information about STS to outside host
             session = requests.Session()
-            r = session.get(f"https://qrcode.show/mobilepay://send?phone=90601&comment={user}&amount={int(amount)}")
+            r = session.get(
+                f"https://qrcode.show/mobilepay://send?phone=90601&comment={quote(user, safe='')}&amount={int(amount)}"
+            )
             if r.status_code != 200:
                 print('Noget gik galt', r.status_code)
                 if CONSTANTS.get('debug', False):
@@ -478,16 +481,18 @@ class Stregsystem:
         def get_user(self) -> User:
             return self.user
 
+        def _parse_balance(self, text: str) -> float:
+            balance_regex = re.search(r'(-?\d+\.\d+)\s+(?:kroner|𝓕\$)\s+til gode!', text)
+            if not balance_regex:
+                raise SystemExit('Could not get user information from stregsystemet, could not find balance')
+            return float(balance_regex.group(1))
+
         def update_balance(self, request_handler: RequestHandler) -> None:
             user_response = request_handler.post(
                 f'{CONSTANTS["url"]}/{CONSTANTS["room"]}/sale/', data={'quickbuy': self.user.username}
             )
 
-            balance_regex = re.search(r'(\d+.\d+) kroner til gode!', user_response.text)
-            if not balance_regex:
-                raise SystemExit(f'Could not get user information from stregsystemet, could not find balance')
-
-            self.user.balance = float(balance_regex.group(1))
+            self.user.balance = self._parse_balance(user_response.text)
 
         def get_balance(self) -> float:
             return self.user.balance
@@ -507,11 +512,7 @@ class Stregsystem:
                     f'Could not get user information from stregsystemet, status {user_response.status_code}'
                 )
 
-            balance_regex = re.search(r'(\d+.\d+) kroner til gode!', user_response.text)
-            if not balance_regex:
-                raise SystemExit(f'Could not get user information from stregsystemet, could not find balance')
-
-            balance = float(balance_regex.group(1))
+            balance = self._parse_balance(user_response.text)
             user_id_regex = re.search(r'<a href="/' + CONSTANTS['room'] + r'/user/(\d+)"', user_response.text)
             if not user_id_regex:
                 raise SystemExit(f'Could not get user information from stregsystemet, could not find user id')
