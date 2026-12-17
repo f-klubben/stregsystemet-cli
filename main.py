@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # START_STS
-from __future__ import print_function, annotations
+from __future__ import annotations
 import argparse
 import builtins as __builtins__
 from collections import Counter
@@ -33,8 +33,8 @@ CONSTANTS = {
     'plugin_url': 'https://raw.githubusercontent.com/f-klubben/stregsystemet-cli/master/community_plugins/$$REPLACEME$$.py',
     'debug': False,
     'printables': {
-        4: '\U0001F414',  # Chicken emoji
-        10: '\U0001F987',  # Bat emoji
+        4: '\U0001f414',  # Chicken emoji
+        10: '\U0001f987',  # Bat emoji
         12: '\U00002744',  # Snowflake emoji
     },
 }
@@ -54,8 +54,8 @@ lines_counted = 0
 # Unicode characters for emojis
 # https://apps.timwhitlock.info/emoji/tables/unicode
 printables = {
-    4: '\U0001F414',  # Chicken emoji
-    10: '\U0001F987',  # Bat emoji
+    4: '\U0001f414',  # Chicken emoji
+    10: '\U0001f987',  # Bat emoji
     12: '\U00002744',  # Snowflake emoji
 }
 
@@ -215,7 +215,7 @@ class Product:
         if re.match(r'<\w+\d*>', self.name):
             self.name = re.sub(r'</?\w+?\d*?>', '', self.name)
             return (
-                f'\u001B[31m{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.\u001B[0m'
+                f'\u001b[31m{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.\u001b[0m'
             )
 
         return f'{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.'
@@ -251,21 +251,17 @@ def parse_split_multibuy(product: str) -> tuple[str, int]:
         count = itm_arr[1]
         itm = itm_arr[0]
     elif len(itm_arr) > 2:
-        raise SystemExit(
-            f'''Du har fejl i dit multibuy format. Brug kun et : for at adskille antal og vare
+        raise SystemExit(f'''Du har fejl i dit multibuy format. Brug kun et : for at adskille antal og vare
 Din fejl er her:
 {product}
 {'~' * (product.index(':', product.index(':') + 1)) + '^'}
-'''
-        )
+''')
     if not re.match(r'\d+', str(count)):
-        raise SystemExit(
-            f'''Du har fejl i dit multibuy format. Antal skal være et tal
+        raise SystemExit(f'''Du har fejl i dit multibuy format. Antal skal være et tal
 Din fejl er her:
 {product}
 {('~' * (product.index(':') + 1)) + ('^'*len(str(count)))}
-'''
-        )
+''')
     return itm, int(count)
 
 
@@ -516,7 +512,7 @@ class Stregsystem:
                 raise SystemExit(f'Could not get user information from stregsystemet, could not find balance')
 
             balance = float(balance_regex.group(1))
-            user_id_regex = re.search(r'\<a href="/' + CONSTANTS['room'] + '/user/(\d+)"', user_response.text)
+            user_id_regex = re.search(r'<a href="/' + CONSTANTS['room'] + r'/user/(\d+)"', user_response.text)
             if not user_id_regex:
                 raise SystemExit(f'Could not get user information from stregsystemet, could not find user id')
 
@@ -777,13 +773,10 @@ Du kan foretage indbetaling via MobilePay. Du har {self._user_manager.get_balanc
             sts.set_user(configuration.get_user())
 
     def get_greeting(self, user: User) -> str:
-        return (
-            f'''
+        return f'''
 Hej, {user.username}
 Du har {user.balance} stregdollar.
-        '''.strip()
-            + '\n'
-        )
+        '''.strip() + '\n'
 
     def get_catalogue(self) -> str:
         if not self.products:
