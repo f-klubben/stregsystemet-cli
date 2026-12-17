@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # START_STS
-from __future__ import print_function, annotations
+from __future__ import annotations
 import argparse
 import builtins as __builtins__
 from collections import Counter
@@ -8,6 +8,7 @@ import configparser
 from dataclasses import dataclass
 import datetime
 from datetime import date
+import html
 import importlib.machinery
 import json
 import os
@@ -18,6 +19,7 @@ import sys
 from time import sleep
 import types
 from typing import Callable
+from urllib.parse import quote
 
 import requests
 
@@ -33,8 +35,8 @@ CONSTANTS = {
     'plugin_url': 'https://raw.githubusercontent.com/f-klubben/stregsystemet-cli/master/community_plugins/$$REPLACEME$$.py',
     'debug': False,
     'printables': {
-        4: '\U0001F414',  # Chicken emoji
-        10: '\U0001F987',  # Bat emoji
+        4: '\U0001f414',  # Chicken emoji
+        10: '\U0001f987',  # Bat emoji
         12: '\U00002744',  # Snowflake emoji
     },
 }
@@ -54,8 +56,8 @@ lines_counted = 0
 # Unicode characters for emojis
 # https://apps.timwhitlock.info/emoji/tables/unicode
 printables = {
-    4: '\U0001F414',  # Chicken emoji
-    10: '\U0001F987',  # Bat emoji
+    4: '\U0001f414',  # Chicken emoji
+    10: '\U0001f987',  # Bat emoji
     12: '\U00002744',  # Snowflake emoji
 }
 
@@ -200,8 +202,8 @@ class History:
 class Product:
     def __init__(self, id, name, price):
         self.id = id
-        self.name = name
-        self.special = re.match(r'<\w+\d*>', name)
+        self.special = bool(re.match(r'<\w+\d*>', name))
+        self.name = re.sub(r'\s+', ' ', re.sub(r'</?\w+?\d*?>', '', name)).strip()
         self.price = price
 
     def __repr__(self):
@@ -212,10 +214,9 @@ class Product:
         return f'{self.id} - {self.name} - {self.price}'
 
     def format_str(self, id_width, name_width, price_width):
-        if re.match(r'<\w+\d*>', self.name):
-            self.name = re.sub(r'</?\w+?\d*?>', '', self.name)
+        if self.special:
             return (
-                f'\u001B[31m{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.\u001B[0m'
+                f'\u001b[31m{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.\u001b[0m'
             )
 
         return f'{self.id:<{id_width}} {self.name:<{name_width}} {self.price:>{price_width}.2f} kr.'
@@ -251,21 +252,17 @@ def parse_split_multibuy(product: str) -> tuple[str, int]:
         count = itm_arr[1]
         itm = itm_arr[0]
     elif len(itm_arr) > 2:
-        raise SystemExit(
-            f'''Du har fejl i dit multibuy format. Brug kun et : for at adskille antal og vare
+        raise SystemExit(f'''Du har fejl i dit multibuy format. Brug kun et : for at adskille antal og vare
 Din fejl er her:
 {product}
 {'~' * (product.index(':', product.index(':') + 1)) + '^'}
-'''
-        )
+''')
     if not re.match(r'\d+', str(count)):
-        raise SystemExit(
-            f'''Du har fejl i dit multibuy format. Antal skal være et tal
+        raise SystemExit(f'''Du har fejl i dit multibuy format. Antal skal være et tal
 Din fejl er her:
 {product}
 {('~' * (product.index(':') + 1)) + ('^'*len(str(count)))}
-'''
-        )
+''')
     return itm, int(count)
 
 
@@ -464,7 +461,9 @@ class Stregsystem:
             print("Skan QR koden nedenfor, for at indsætte penge på din stregkonto")
             # Start a new session to not leak information about STS to outside host
             session = requests.Session()
-            r = session.get(f"https://qrcode.show/mobilepay://send?phone=90601&comment={user}&amount={int(amount)}")
+            r = session.get(
+                f"https://qrcode.show/mobilepay://send?phone=90601&comment={quote(user, safe='')}&amount={int(amount)}"
+            )
             if r.status_code != 200:
                 print('Noget gik galt', r.status_code)
                 if CONSTANTS.get('debug', False):
@@ -482,16 +481,18 @@ class Stregsystem:
         def get_user(self) -> User:
             return self.user
 
+        def _parse_balance(self, text: str) -> float:
+            balance_regex = re.search(r'(-?\d+\.\d+)\s+(?:kroner|𝓕\$)\s+til gode!', text)
+            if not balance_regex:
+                raise SystemExit('Could not get user information from stregsystemet, could not find balance')
+            return float(balance_regex.group(1))
+
         def update_balance(self, request_handler: RequestHandler) -> None:
             user_response = request_handler.post(
                 f'{CONSTANTS["url"]}/{CONSTANTS["room"]}/sale/', data={'quickbuy': self.user.username}
             )
 
-            balance_regex = re.search(r'(\d+.\d+) kroner til gode!', user_response.text)
-            if not balance_regex:
-                raise SystemExit(f'Could not get user information from stregsystemet, could not find balance')
-
-            self.user.balance = float(balance_regex.group(1))
+            self.user.balance = self._parse_balance(user_response.text)
 
         def get_balance(self) -> float:
             return self.user.balance
@@ -511,12 +512,8 @@ class Stregsystem:
                     f'Could not get user information from stregsystemet, status {user_response.status_code}'
                 )
 
-            balance_regex = re.search(r'(\d+.\d+) kroner til gode!', user_response.text)
-            if not balance_regex:
-                raise SystemExit(f'Could not get user information from stregsystemet, could not find balance')
-
-            balance = float(balance_regex.group(1))
-            user_id_regex = re.search(r'\<a href="/' + CONSTANTS['room'] + '/user/(\d+)"', user_response.text)
+            balance = self._parse_balance(user_response.text)
+            user_id_regex = re.search(r'<a href="/' + CONSTANTS['room'] + r'/user/(\d+)"', user_response.text)
             if not user_id_regex:
                 raise SystemExit(f'Could not get user information from stregsystemet, could not find user id')
 
@@ -777,13 +774,10 @@ Du kan foretage indbetaling via MobilePay. Du har {self._user_manager.get_balanc
             sts.set_user(configuration.get_user())
 
     def get_greeting(self, user: User) -> str:
-        return (
-            f'''
+        return f'''
 Hej, {user.username}
 Du har {user.balance} stregdollar.
-        '''.strip()
-            + '\n'
-        )
+        '''.strip() + '\n'
 
     def get_catalogue(self) -> str:
         if not self.products:
@@ -818,20 +812,18 @@ Du har {user.balance} stregdollar.
 
     def update_products(self) -> None:
         response = self._request_handler.get(f'{CONSTANTS["url"]}/{CONSTANTS["room"]}/')
-        clean_body = self._request_handler.get_clean_body(response)
-        item_id_list = re.findall(r'<td>(\d+)( / \w+)?</td>', clean_body)
-        item_name_list = re.findall(r'<td>(.+?)</td>', clean_body)
-        item_price_list = re.findall(r'<td align="right">(\d+\.\d+) kr</td>', clean_body)
+        rows = re.findall(
+            r'<tr>\s*<td>\s*(\d+)(?:\s*/\s*[^<]+)?\s*</td>\s*<td>(.*?)</td>\s*<td[^>]*>\s*(\d+\.\d+)(?:\s*kr)?\s*</td>\s*</tr>',
+            response.text,
+            re.DOTALL,
+        )
 
-        exclusion_set = set([f'{y[0]}{y[1]}' for y in item_id_list])
-        item_name_list = [
-            x.replace('<br>', ' - ')
-            for x in item_name_list
-            if x not in exclusion_set and (re.match(r'<\w+\d+>', x) is not None or not x.startswith('<'))
-        ]
-
-        for i in range(len(item_id_list)):
-            self.add_product(item_id_list[i][0], item_name_list[i], float(item_price_list[i]))
+        for item_id, raw_name, price in rows:
+            span = re.search(r'<span[^>]*>(.*?)</span>', raw_name, re.DOTALL)
+            name = (span.group(1) if span else raw_name).strip()
+            name = re.sub(r'<br\s*/?>', ' - ', name)
+            name = html.unescape(name)
+            self.add_product(item_id, name, float(price))
 
     def quickbuy(self, items=None) -> None:
         if not self.disable_plugins:

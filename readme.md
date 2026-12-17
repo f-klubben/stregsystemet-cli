@@ -5,7 +5,7 @@ Use of this cli-tool is **at your own risk** and there will be no support guarra
  
 ## Requirements
 
-The CLI is a python script that relies on no external dependendencies except `requests` and `urllib3`. The script is tested with python 3.9
+The CLI is a python script that relies on no external dependencies except `requests` (and `urllib3`). The script is tested with Python 3.14 (compatible with Python 3.10–3.14).
 
 ## Installation
 
@@ -27,12 +27,53 @@ Using the CLI in Powershell can be made easier by running the setup script, you 
 wget https://raw.githubusercontent.com/f-klubben/stregsystemet-cli/master/setup.ps1
 ```
 
-Installing it as a package in nix.
+### Nix (Flakes - Recommended)
+
+Run directly without installing:
+
+```bash
+nix run github:f-klubben/stregsystemet-cli
+```
+
+Install into your user profile:
+
+```bash
+nix profile install github:f-klubben/stregsystemet-cli
+```
+
+Add declaratively via a Flake input (NixOS or Home Manager):
+
+```nix
+# flake.nix
+{
+  inputs.stregsystemet-cli = {
+    url = "github:f-klubben/stregsystemet-cli";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+}
+```
+
+Then either add the package directly or apply `inputs.stregsystemet-cli.overlays.default` and use `pkgs.stregsystemet-cli`:
 
 ```nix
 environment.systemPackages = [
-	(import (fetchTarball "https://github.com/f-klubben/stregsystemet-cli/archive/master.tar.gz") {})
-]
+  inputs.stregsystemet-cli.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Or using the overlay:
+
+```nix
+nixpkgs.overlays = [ inputs.stregsystemet-cli.overlays.default ];
+environment.systemPackages = [ pkgs.stregsystemet-cli ];
+```
+
+### Nix (Legacy `fetchTarball`)
+
+```nix
+environment.systemPackages = [
+  (import (fetchTarball "https://github.com/f-klubben/stregsystemet-cli/archive/master.tar.gz") {})
+];
 ```
 
 ## Usage
