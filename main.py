@@ -161,6 +161,10 @@ class Configuration:
 
     def write(self):
         paths = [path for path in self._dirs if os.path.exists(path)]
+        if not paths:
+            path = self._dirs[0] if self._dirs else '.sts'
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            paths = [path]
         config = configparser.ConfigParser()
         config['sts'] = self.__dict__()
         with open(paths[0], 'w') as configfile:
